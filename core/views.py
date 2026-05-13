@@ -7,6 +7,7 @@ from django.contrib.auth.models import User
 from django.db.models import Count
 from io import TextIOWrapper
 import csv
+
 from .models import Quiz, Question, Option, Category, Attempt, Answer
 
 
@@ -14,10 +15,13 @@ from .models import Quiz, Question, Option, Category, Attempt, Answer
 def home(request):
     categories = Category.objects.all()
     return render(request, 'core/home.html', {'categories': categories})
+
+
 # ---------------- CATEGORY ----------------
 def category_quizzes(request, category_id):
     quizzes = Quiz.objects.filter(category_id=category_id)
-    return render(request, 'core/quizzes_by_category.html', {'quizzes': quizzes}) 
+    return render(request, 'core/quizzes_by_category.html', {'quizzes': quizzes})
+
 
 # ---------------- QUIZ FLOW ----------------
 @login_required
@@ -30,23 +34,29 @@ def start_quiz(request, quiz_id):
     request.session['answers'] = {}
 
     return redirect('attempt_quiz')
+
+
 @login_required
 def attempt_quiz(request):
     quiz_id = request.session.get('quiz_id')
 
     if not quiz_id:
-        return redirect('home')  # ✅ prevent crash
+        return redirect('home')
 
     question_index = request.session.get('question_index', 0)
 
     quiz = get_object_or_404(Quiz, pk=quiz_id)
-    questions = list(quiz.question_set.all())  # ✅ avoid multiple DB hits
+
+    # ✅ FIXED: using related_name='questions'
+    questions = list(quiz.questions.all())
 
     if question_index >= len(questions):
         return redirect('quiz_result')
 
     current_question = questions[question_index]
-    options = current_question.option_set.all()  # ✅ FIXED
+
+    # options (you already set correct related_name='options')
+    options = current_question.options.all()
 
     if request.method == 'POST':
         selected_option_id = request.POST.get('option')
@@ -69,7 +79,7 @@ def attempt_quiz(request):
         'options': options,
         'question_number': question_index + 1,
         'total_questions': len(questions),
-    }) 
+    })
 
 
 @login_required
@@ -77,13 +87,15 @@ def quiz_result(request):
     quiz_id = request.session.get('quiz_id')
 
     if not quiz_id:
-        return redirect('home')  # ✅ safety
+        return redirect('home')
 
     score = request.session.get('score', 0)
     answers = request.session.get('answers', {})
 
     quiz = get_object_or_404(Quiz, pk=quiz_id)
-    total_questions = quiz.question_set.count()
+
+    # ❌ FIXED: no question_set
+    total_questions = quiz.questions.count()
 
     attempt = Attempt.objects.create(
         user=request.user,
@@ -110,7 +122,8 @@ def quiz_result(request):
         'score': score,
         'total_questions': total_questions,
         'quiz': quiz
-    }) 
+    })
+
 
 # ---------------- ADMIN ----------------
 @staff_member_required
@@ -119,9 +132,11 @@ def admin_dashboard(request):
         'total_users': User.objects.count(),
         'total_quizzes': Quiz.objects.count(),
         'total_attempts': Attempt.objects.count(),
+
+        # ❌ FIXED: attempt_set -> attempts (your related_name)
         'top_quizzes': Quiz.objects.annotate(
-            attempts=Count('attempt_set')  # ✅ FIXED
-        ).order_by('-attempts')[:5],
+            attempts_count=Count('attempts')
+        ).order_by('-attempts_count')[:5],
     }
     return render(request, 'core/admin_dashboard.html', context)
 
@@ -163,8 +178,8 @@ def edit_user(request, user_id):
     if request.method == 'POST':
         user.username = request.POST.get('username')
         user.email = request.POST.get('email')
-        password = request.POST.get('password')
 
+        password = request.POST.get('password')
         if password:
             user.set_password(password)
 
@@ -261,3 +276,7 @@ def logout_view(request):
 @login_required
 def dashboard(request):
     return render(request, 'core/dashboard.html')
+
+
+def my_attempts(request):
+    return render(request, "my_attempts.html")
